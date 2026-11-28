@@ -1,0 +1,99 @@
+{
+  "map": [
+    "#########################",
+    "#.......................#",
+    "#..HHH..........OOO.....#",
+    "#..HHH..........OOO.....#",
+    "#.......................#",
+    "#.......................#",
+    "#..........~~~~.........#",
+    "#..........~~~~.........#",
+    "#..........~~~~.........#",
+    "#.......................#",
+    "#.....TT................#",
+    "#.....TT.........TTT....#",
+    "#.......................#",
+    "#...MMMM................#",
+    "#.......................#",
+    "#................HHH....#",
+    "#................HHH....#",
+    "#.......................#",
+    "#########################"
+  ],
+  "ranks": [
+    {"name": "ผู้ใหญ่บ้าน", "salary": 300},
+    {"name": "กำนัน", "salary": 600, "reputation": 60, "cost": 1500, "quest": "road_done", "quest_name": "ซ่อมถนน"},
+    {"name": "นายกเทศมนตรี", "salary": 1200, "reputation": 70, "cost": 3000, "quest": "flood_done", "quest_name": "รับมือน้ำท่วม"},
+    {"name": "ผู้ว่าราชการจังหวัด", "salary": 2000, "reputation": 80, "cost": 6000, "quest": "market_done", "quest_name": "ตลาดใหม่"}
+  ],
+  "npcs": [
+    {
+      "name": "ป้าศรี", "x": 7, "y": 5, "color": [230, 120, 160],
+      "scenes": [
+        {
+          "id": "road_start", "once": true,
+          "text": "ถนนหน้าบ้านป้าเป็นหลุมจนปลาเข้าไปอยู่แล้ว ช่วยซ่อมทีเถอะ",
+          "choices": [
+            {"text": "รับเรื่องไว้ จะไปคุยกับช่างชัย", "flag": "road_started"},
+            {"text": "ขอตั้งคณะกรรมการศึกษาก่อน", "later": true, "effects": {"reputation": -2}}
+          ]
+        },
+        {
+          "id": "flood_start", "once": true, "min_rank": 1,
+          "text": "น้ำท่วมถึงเข่าแล้วกำนัน จะทำยังไงดี",
+          "choices": [
+            {"text": "ควักเงินซื้อกระสอบทราย (-800)", "flag": "flood_done", "effects": {"money": -800, "reputation": 12}},
+            {"text": "ลุยน้ำถ่ายรูปแจกถุงยังชีพ (-300)", "flag": "flood_done", "effects": {"money": -300, "reputation": 5, "corruption": 5}},
+            {"text": "ขอเวลาคิด", "later": true}
+          ]
+        },
+        {
+          "id": "sri_daily", "daily": true,
+          "text": "วันนี้ว่างไหม ศาลาวัดต้องการคนช่วย",
+          "choices": [
+            {"text": "ลงแรงช่วยเอง", "effects": {"reputation": 3}},
+            {"text": "บริจาค (-200)", "effects": {"money": -200, "reputation": 6}},
+            {"text": "ไว้วันหลัง", "later": true}
+          ]
+        }
+      ]
+    },
+    {
+      "name": "ช่างชัย", "x": 20, "y": 8, "color": [240, 180, 60],
+      "scenes": [
+        {
+          "id": "road_build", "once": true, "needs": ["road_started"],
+          "text": "งบซ่อมถนนใช่ไหมครับ ผมมีหลายราคา แบบที่มีเงินทอนก็มี",
+          "choices": [
+            {"text": "ทำของดี ออกเงินสมทบ (-500)", "flag": "road_done", "effects": {"money": -500, "reputation": 12}},
+            {"text": "ทำบาง ๆ แล้วรับเงินทอน (+1500)", "flag": "road_done", "effects": {"money": 1500, "reputation": 3, "corruption": 25}},
+            {"text": "ขอคิดดูก่อน", "later": true}
+          ]
+        },
+        {
+          "id": "chai_idle", "daily": true,
+          "text": "มีงานอะไรเรียกผมได้ ซองก็พร้อมเสมอ",
+          "choices": [
+            {"text": "ปฏิเสธซองต่อหน้าชาวบ้าน", "effects": {"reputation": 2}},
+            {"text": "รับซอง (+700)", "effects": {"money": 700, "corruption": 12, "reputation": -4}},
+            {"text": "แค่แวะมาทักทาย", "later": true}
+          ]
+        }
+      ]
+    },
+    {
+      "name": "เสี่ยพงษ์", "x": 11, "y": 15, "color": [150, 100, 220],
+      "scenes": [
+        {
+          "id": "market", "once": true, "min_rank": 2,
+          "text": "ท่านนายกครับ ตลาดใหม่นี้ ใครได้สัมปทานดีครับ (ยิ้ม)",
+          "choices": [
+            {"text": "เปิดประมูลโปร่งใส", "flag": "market_done", "effects": {"reputation": 12, "corruption": -5}},
+            {"text": "ยกให้เสี่ย (+4000)", "flag": "market_done", "effects": {"money": 4000, "reputation": -3, "corruption": 30}},
+            {"text": "ยังไม่ตัดสินใจ", "later": true}
+          ]
+        }
+      ]
+    }
+  ]
+}

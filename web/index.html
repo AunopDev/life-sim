@@ -1,0 +1,31 @@
+<!doctype html>
+<html lang="th">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1">
+  <title>ชีวิตบ้านดอน (ฉากต้นแบบ)</title>
+  <link rel="icon" href="data:,">
+</head>
+<body>
+  <div id="game"></div>
+  <div id="stats"></div>
+  <button id="reset" type="button">เริ่มใหม่</button>
+  <div id="zoom">
+    <button id="zoom-in" type="button" aria-label="ซูมเข้า">+</button>
+    <button id="zoom-out" type="button" aria-label="ซูมออก">−</button>
+  </div>
+  <div id="toast" hidden></div>
+  <button id="action" type="button" hidden></button>
+  <div id="dialog" hidden>
+    <div id="frame">
+      <img id="portrait" alt="">
+      <div id="box">
+        <h2 id="speaker"></h2>
+        <p id="line"></p>
+        <div id="choices"></div>
+      </div>
+    </div>
+  </div>
+  <script type="module" src="/src/main.ts"></script>
+</body>
+</html>

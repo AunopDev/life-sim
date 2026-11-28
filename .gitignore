@@ -1,0 +1,6 @@
+web/node_modules/
+web/dist/
+# repo ภายนอกมีขนาดใหญ่และมี .git ของตัวเอง โคลนใหม่ตาม vendor/ASSETS.md
+vendor/*/
+__pycache__/
+save.json

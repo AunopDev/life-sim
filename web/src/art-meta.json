@@ -1,0 +1,27 @@
+{
+  "buildings": {
+    "house_modern": {
+      "originX": 0.602803738317757,
+      "originY": 0.9925187032418953,
+      "a": 250,
+      "b": 166
+    },
+    "temple": {
+      "originX": 0.6616915422885572,
+      "originY": 0.9602803738317757,
+      "a": 252,
+      "b": 147
+    },
+    "shop_grocery": {
+      "originX": 0.5551643192488263,
+      "originY": 0.9739336492890995,
+      "a": 191,
+      "b": 151
+    }
+  },
+  "res": 2,
+  "player": {
+    "frameWidth": 200,
+    "frameHeight": 208
+  }
+}
