@@ -9,6 +9,10 @@ export interface State {
   auntie: number;
   /** ยอดที่ติดป้าน้อยไว้ */
   debt: number;
+  /** ความสัมพันธ์กับตัวละครอื่น 0-100 */
+  bonds: Record<string, number>;
+  /** ระดับบ้านของผู้เล่น 0-2 */
+  house: number;
   /** สิ่งที่ทำแล้ววันนี้ */
   today: string[];
   /** ความทรงจำข้ามวัน เรียงจากเก่าไปใหม่ */
@@ -21,6 +25,8 @@ export interface Choice {
   label: string;
   reply: string;
   effects?: Effects;
+  /** ความสัมพันธ์ที่เปลี่ยน */
+  bond?: { id: string; amount: number };
   /** ทำแล้วจะถูกจดว่าใช้สิทธิ์ของวันนี้ */
   daily?: string;
   memory?: string;
@@ -38,10 +44,32 @@ export const LABELS: Record<keyof Effects, string> = {
 };
 
 export function newState(): State {
-  return { day: 1, money: 200, energy: 100, happiness: 50, auntie: 20, debt: 0, today: [], memories: [] };
+  return {
+    day: 1, money: 200, energy: 100, happiness: 50, auntie: 20, debt: 0,
+    bonds: {}, house: 0, today: [], memories: [],
+  };
 }
 
 const clamp = (value: number) => Math.max(0, Math.min(100, value));
+
+// ---------- ปฏิทิน: ปีละ 4 ฤดู ฤดูละ 7 วัน ----------
+export const SEASONS = ['ฤดูร้อน', 'ต้นฝน', 'ปลายฝน', 'ฤดูหนาว'];
+export const LAST_DAY = 84;
+export const seasonOf = (day: number) => Math.floor((day - 1) / 7) % 4;
+export const yearOf = (day: number) => Math.floor((day - 1) / 28) + 1;
+export const ageOf = (day: number) => 21 + yearOf(day);
+
+/** ภาพของพืชในวันนั้น */
+export function stages(day: number) {
+  const season = seasonOf(day);
+  const dayOfSeason = ((day - 1) % 7) + 1;
+  return {
+    mango: ['tree_mango', 'tree_mango_bare', 'tree_mango_flower', 'tree_mango_green'][season],
+    banana: ['tree_banana_young', 'tree_banana', 'tree_banana_ripe', 'tree_banana_young'][season],
+    paddy: season < 3 ? ['paddy_plowed', 'paddy', 'paddy_green'][season]
+      : dayOfSeason <= 4 ? 'paddy_ripe' : 'paddy_stubble',
+  };
+}
 
 /** คืนเหตุผลที่เลือกไม่ได้ หรือ null */
 export function blocker(state: State, choice: Choice): string | null {
@@ -53,7 +81,7 @@ export function blocker(state: State, choice: Choice): string | null {
 export function apply(state: State, choice: Choice): State {
   if (blocker(state, choice)) return state;
   const effects = choice.effects ?? {};
-  const memory = choice.memory;
+  const { memory, bond } = choice;
   return {
     ...state,
     money: state.money + (effects.money ?? 0),
@@ -61,12 +89,28 @@ export function apply(state: State, choice: Choice): State {
     energy: clamp(state.energy + (effects.energy ?? 0)),
     happiness: clamp(state.happiness + (effects.happiness ?? 0)),
     auntie: clamp(state.auntie + (effects.auntie ?? 0)),
+    bonds: bond ? { ...state.bonds, [bond.id]: clamp((state.bonds[bond.id] ?? 0) + bond.amount) } : state.bonds,
     today: choice.daily ? [...state.today, choice.daily] : state.today,
     // ความทรงจำที่เกิดซ้ำจะย้ายไปเป็นเรื่องล่าสุด
     memories: memory ? [...state.memories.filter((m) => m !== memory), memory] : state.memories,
   };
 }
 
+// ---------- บ้าน ----------
+export const HOUSES = [
+  { art: 'house_lv0', name: 'บ้านสังกะสี', cost: 0 },
+  { art: 'house_modern', name: 'บ้านสองชั้น', cost: 1500 },
+  { art: 'house_lv3', name: 'บ้านในฝัน', cost: 5000 },
+];
+
+export function upgradeHouse(state: State): State {
+  const next = HOUSES[state.house + 1];
+  if (!next || state.money < next.cost) return state;
+  return { ...state, money: state.money - next.cost, house: state.house + 1,
+    happiness: clamp(state.happiness + 20) };
+}
+
+// ---------- ป้าน้อย ----------
 const greetings: Record<string, string> = {
   merit: 'เห็นไปทำบุญที่วัดมาด้วย เด็กดีแบบนี้หายากนะ',
   helped: 'มาแล้วเหรอคนขยัน วันนี้ลังน้ำมาส่งอีกแล้วล่ะ',
@@ -77,7 +121,7 @@ const greetings: Record<string, string> = {
 
 export function auntieScene(state: State): Scene {
   const speaker = 'ป้าน้อย';
-  const portrait = 'art/auntie.png';
+  const portrait = 'art/npc_auntie_stand_portrait.png';
   if (state.debt > 0) {
     // ติดหนี้อยู่: ป้าทวงก่อนคุยเรื่องอื่น
     const asked = state.today.includes('dunned');
@@ -109,7 +153,7 @@ export function auntieScene(state: State): Scene {
   const latest = state.memories.at(-1);
   return {
     speaker, portrait,
-    text: (latest && greetings[latest]) || 'อ้าว หน้าใหม่นี่ เพิ่งย้ายมาเหรอ ร้านป้ากำลังยุ่งเลย',
+    text: (latest && greetings[latest]) || 'อ้าว หน้าใหม่นี่ หนีกรุงเทพฯ มาล่ะสิ ร้านป้ากำลังยุ่งเลย',
     choices: [
       { label: 'ช่วยยกลังน้ำ', reply: 'ขอบใจมากลูก เอาค่าแรงไป',
         effects: { energy: -35, money: 120, auntie: 10 }, daily: 'auntie', memory: 'helped' },
@@ -139,8 +183,25 @@ export function templeScene(state: State): Scene {
   };
 }
 
+/** เหตุการณ์ที่เกิดตอนเช้าของบางวัน พร้อมผลต่อค่าสถานะ */
+export function morningEvent(day: number) {
+  const inYear = ((day - 1) % 28) + 1;
+  if (inYear === 11) {
+    return { image: 'flood', title: 'น้ำท่วมซอย', effects: { energy: -25, happiness: -4 } as Effects,
+      text: 'ฝนตกทั้งคืน คุณออกไปช่วยชาวบ้านแบกกระสอบทรายแต่เช้า' };
+  }
+  if (inYear === 24) {
+    return { image: 'festival', title: 'งานวัดประจำปี', effects: { happiness: 20 } as Effects,
+      text: 'ไฟประดับสว่างทั้งวัด คุณเดินกินจนพุงกางแบบที่ในเมืองหาไม่ได้' };
+  }
+  return null;
+}
+
 export function sleep(state: State): State {
-  return { ...state, day: state.day + 1, energy: 100, happiness: clamp(state.happiness - 3), today: [] };
+  const next = { ...state, day: state.day + 1, energy: 100,
+    happiness: clamp(state.happiness - 3 + state.house * 2), today: [] };
+  const event = morningEvent(next.day);
+  return event ? apply(next, { label: '', reply: '', effects: event.effects }) : next;
 }
 
 /** อ่านเซฟ คืน null ถ้าข้อมูลเสียหรือไม่ครบ */
@@ -149,7 +210,8 @@ export function parseSave(raw: string | null): State | null {
   try {
     const data = JSON.parse(raw);
     const valid = Object.entries(newState()).every(([key, value]) =>
-      Array.isArray(value) ? Array.isArray(data?.[key]) : typeof data?.[key] === typeof value);
+      Array.isArray(value) ? Array.isArray(data?.[key])
+        : typeof data?.[key] === typeof value && data[key] !== null);
     return valid ? (data as State) : null;
   } catch {
     return null;

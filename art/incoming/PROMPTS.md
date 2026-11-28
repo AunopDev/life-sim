@@ -138,3 +138,19 @@ The exact same young man as in the attached image, same face, clothes, backpack,
 ```
 The exact same young man as in the attached image, same clothes, backpack, art style and proportions. One single full-body sprite, STANDING STILL in a relaxed natural pose: both feet flat on the ground side by side, hip-width apart, legs straight, both arms hanging relaxed beside the body. Three-quarter BACK view facing the upper right (face not visible, backpack visible), slightly elevated isometric camera. Single character only, no shadow, no text. Plain solid magenta #FF00FF background. Portrait 1024x1536.
 ```
+
+# ชุดที่ 6: ท่ายืน (แทนชุดที่ 5)
+
+## idle_front.png
+แนบ `ref_player_front.png`
+
+```
+Redraw the exact same young man from the attached image (same face, short dark hair, light blue T-shirt, grey backpack, dark blue jeans, white sneakers, same line art and cel shading) in a completely different pose: an idle standing pose. He is NOT walking. Both feet planted flat on the ground side by side, shoulder-width apart, at the same level. Legs straight, weight even on both legs. Both arms hang straight down, fully relaxed, close to the sides of his body, elbows barely bent, hands next to his thighs, no arm swinging forward or backward. Back upright. Three-quarter FRONT view, body and face turned toward the lower right, slightly elevated isometric camera. Exactly one full-body character with a small margin, anatomically correct hands with five fingers. No ground, no shadow, no text. Plain solid magenta #FF00FF background. Portrait 1024x1536.
+```
+
+## idle_back.png
+แนบ `ref_player_back.png`
+
+```
+Redraw the exact same young man from the attached image (same short dark hair, light blue T-shirt, grey backpack, dark blue jeans, white sneakers, same line art and cel shading) in a completely different pose: an idle standing pose. He is NOT walking. Both feet planted flat on the ground side by side, shoulder-width apart, at the same level. Legs straight, weight even on both legs. Both arms hang straight down, fully relaxed, close to the sides of his body, elbows barely bent, hands next to his thighs, no arm swinging forward or backward. Back upright. Three-quarter BACK view: we see the back of his head and the backpack, face not visible, body facing toward the upper right, slightly elevated isometric camera. Exactly one full-body character with a small margin, anatomically correct hands with five fingers. No ground, no shadow, no text. Plain solid magenta #FF00FF background. Portrait 1024x1536.
+```

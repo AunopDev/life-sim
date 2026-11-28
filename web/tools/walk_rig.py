@@ -16,6 +16,7 @@ RIGS = {
                 (294, 580), (340, 598), (340, 648), (238, 648), (228, 605), (214, 565), (198, 505),
                 (178, 462), (176, 424)],
         "hip": (203, 390), "rest": 19, "far_shift": (5, -5),
+        "ankle": (270, 586), "stand": 22,
         # ขอบล่างของเสื้อจากซ้ายไปขวา และช่วงสะโพกที่ระบายสีกางเกงเต็ม
         "hem": [(140, 370), (165, 385), (200, 390), (235, 386), (264, 371)],
         "pelvis": [(165, 362), (252, 362), (243, 420), (212, 440), (180, 422)],
@@ -31,6 +32,7 @@ RIGS = {
         "leg": [(172, 393), (224, 393), (224, 420), (205, 468), (188, 503), (155, 538), (140, 562),
                 (166, 630), (68, 630), (68, 545), (96, 530), (113, 492), (138, 466), (160, 424)],
         "hip": (192, 390), "rest": -24, "far_shift": (9, -5),
+        "ankle": (118, 554), "stand": 22,
         "hem": [(148, 364), (175, 381), (210, 388), (250, 385), (282, 370)],
         "pelvis": [(168, 360), (262, 360), (250, 412), (212, 436), (172, 420)],
         "arms": [
@@ -77,6 +79,41 @@ def place_leg(canvas, leg, hip, angle, shift, lift):
     canvas.blit(rotated, rotated.get_rect(center=target))
 
 
+def standing_legs(leg, rig, size, jeans):
+    """ขาสองข้างตั้งตรงเคียงกัน: หมุนช่วงขาให้ตั้ง แต่เลื่อนรองเท้าไปโดยไม่หมุน เท้าจึงราบกับพื้น"""
+    width, height = leg.get_size()
+    ankle = pygame.Vector2(rig["ankle"])
+    hip = pygame.Vector2(rig["hip"])
+    cut = int(ankle.y)
+    shin = masked(leg, [(0, 0), (width, 0), (width, cut + 4), (0, cut + 4)])
+    shoe = masked(leg, [(0, cut - 6), (width, cut - 6), (width, height), (0, height)])
+    angle = -rig["rest"]
+    straight = hip + (ankle - hip).rotate(-angle)
+    moved = straight - ankle
+    layer = pygame.Surface(size, pygame.SRCALPHA)
+    for side, shade, rise in ((1, True, -8), (-1, False, 0)):
+        shift = pygame.Vector2(side * rig["stand"], rise)
+        part, foot = (darkened(shin), darkened(shoe)) if shade else (shin, shoe)
+        rotated = pygame.Surface(size, pygame.SRCALPHA)
+        place_leg(rotated, part, hip, angle, shift, 0)
+        # ตัดให้เหลือเฉพาะแนวขาตรง เศษของเส้นตัดเดิมจะได้ไม่ยื่นออกมา
+        top = hip + shift + (MARGIN, MARGIN)
+        bottom = straight + shift + (MARGIN, MARGIN)
+        corridor = [top + (-30, 8), top + (30, 8), bottom + (22, 6), bottom + (-22, 6)]
+        layer.blit(masked(rotated, corridor), (0, 0))
+        layer.blit(foot, moved + shift + (MARGIN, MARGIN))
+    # สะโพกคลุมหัวขาทั้งสองข้าง
+    middle = hip + (MARGIN, MARGIN)
+    half = rig["stand"] + 27
+    corners = [middle + (-half + 6, -28), middle + (half - 6, -28), middle + (half, 24),
+               middle + (0, 40), middle + (-half, 26)]
+    pygame.draw.polygon(layer, jeans, corners)
+    for first, second in ((corners[0], corners[4]), (corners[1], corners[2])):
+        pygame.draw.line(layer, OUTLINE, first, second, 4)
+    pygame.draw.line(layer, OUTLINE, middle + (2, 40), middle + (0, 8), 3)
+    return layer
+
+
 def frames_for(image, name):
     """รับภาพเฟรมต้นแบบที่ตัดพื้นหลังแล้ว คืน (เฟรมเดิน 8 + ยืน 1) บนผืนภาพขนาดเท่ากัน"""
     rig = RIGS[name]
@@ -105,16 +142,21 @@ def frames_for(image, name):
         near = SWING * math.cos(turn)
         # ขายกขึ้นเฉพาะช่วงที่กำลังเหวี่ยงไปข้างหน้า
         poses.append((near, max(0, -math.sin(turn)) * LIFT, -near, max(0, math.sin(turn)) * LIFT))
-    poses.append((7, 0, -7, 0))  # ยืนพัก
+    poses.append(None)  # ยืนพัก
 
     size = (image.get_width() + MARGIN * 2, image.get_height() + MARGIN * 2)
     ground = image.get_height() + MARGIN - 20
     frames = []
-    for near, near_lift, far, far_lift in poses:
-        legs = pygame.Surface(size, pygame.SRCALPHA)
-        place_leg(legs, darkened(leg), hip, far - rig["rest"], rig["far_shift"], far_lift)
-        legs.blit(pelvis, (MARGIN, MARGIN))
-        place_leg(legs, leg, hip, near - rig["rest"], (0, 0), near_lift)
+    for pose in poses:
+        near = 0
+        if pose is None:
+            legs = standing_legs(leg, rig, size, jeans)
+        else:
+            near, near_lift, far, far_lift = pose
+            legs = pygame.Surface(size, pygame.SRCALPHA)
+            place_leg(legs, darkened(leg), hip, far - rig["rest"], rig["far_shift"], far_lift)
+            legs.blit(pelvis, (MARGIN, MARGIN))
+            place_leg(legs, leg, hip, near - rig["rest"], (0, 0), near_lift)
         lowest = legs.get_bounding_rect(min_alpha=40).bottom
         legs.blit(upper, (MARGIN, MARGIN))
         pygame.draw.lines(legs, OUTLINE, False, [(x + MARGIN, y + MARGIN) for x, y in hem], 4)

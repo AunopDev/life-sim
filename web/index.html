@@ -3,13 +3,14 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1">
-  <title>ชีวิตบ้านดอน (ฉากต้นแบบ)</title>
+  <title>ชีวิตบ้านดอน</title>
   <link rel="icon" href="data:,">
 </head>
 <body>
   <div id="game"></div>
+  <div id="loading">กำลังโหลดบ้านดอน...</div>
   <div id="stats"></div>
-  <button id="reset" type="button">เริ่มใหม่</button>
+  <button id="menu" type="button">เมนู</button>
   <div id="zoom">
     <button id="zoom-in" type="button" aria-label="ซูมเข้า">+</button>
     <button id="zoom-out" type="button" aria-label="ซูมออก">−</button>
@@ -24,6 +25,14 @@
         <p id="line"></p>
         <div id="choices"></div>
       </div>
+    </div>
+  </div>
+  <div id="story" hidden>
+    <img id="story-image" alt="">
+    <div id="story-panel">
+      <h1 id="story-title"></h1>
+      <p id="story-text"></p>
+      <div id="story-buttons"></div>
     </div>
   </div>
   <script type="module" src="/src/main.ts"></script>

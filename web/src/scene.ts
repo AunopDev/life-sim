@@ -1,28 +1,57 @@
 import * as Phaser from 'phaser';
 import meta from './art-meta.json' with { type: 'json' };
-import { apply, auntieScene, newState, parseSave, sleep, templeScene, type Scene, type State } from './logic.ts';
+import { fishingResult, personScene, placeScene } from './content.ts';
+import {
+  HOUSES, LAST_DAY, ageOf, apply, blocker, morningEvent, newState, parseSave, sleep, stages,
+  upgradeHouse, type Scene, type State,
+} from './logic.ts';
 import * as ui from './ui.ts';
 import {
-  AUNTIE, BUILDINGS, PATHS, ROAD, SIZE, START, TREES, behind, buildingDepth, depthOf, nearestSpot, toGround, toScreen, walk,
-  type Point,
+  BUILDINGS, FIELDS, FLAG_POLES, FRUIT_TREES, HEIGHT, NPCS, PIER, POLE_LINES, POND, PROPS, ROADS, START, TREES, WIDTH, behind,
+  buildingDepth, depthOf, nearestSpot, pathsFor, toGround, toScreen, walk, type Point, type Rect,
 } from './world.ts';
 
-const SPEED = 130;
+const SPEED = 105;
 /** ระยะบนจอต่อหนึ่งก้าว ใช้คุมจังหวะขาให้ตรงกับระยะที่เดินจริง */
-const STEP_LENGTH = 42;
-// สร้างโดย tools/walk_rig.py: เฟรม 0-7 คือหนึ่งรอบ (สองก้าว) เฟรม 8 คือยืน
-const WALK_FRAMES = 8;
-const IDLE_FRAME = 8;
-const SAVE_KEY = 'life-sim-prototype';
+const STEP_LENGTH = 44;
+// สร้างโดย tools/process_art.py: เฟรมเดินหนึ่งรอบ (สองก้าว) ตามด้วยเฟรมยืน
+const WALK_FRAMES = meta.walkFrames;
+const IDLE_FRAME = meta.walkFrames;
+const SAVE_KEY = 'life-sim-v2';
 const FONT = 'Leelawadee UI, Tahoma, sans-serif';
 const ZOOM_KEY = 'life-sim-zoom';
-const ZOOM_MIN = 0.55;
+const ZOOM_MIN = 0.45;
 const ZOOM_MAX = 1.8;
 const ART = 1 / meta.res;
-/** ความละเอียดของภาพพื้น ต้องไม่ทำให้ด้านยาวเกิน 4096 พิกเซล */
-const GROUND_RES = 1.45;
+/** พื้นถูกแบ่งเป็นแผ่น เพราะภาพเดียวจะใหญ่เกินที่การ์ดจอรับได้ */
+const TILE = 1024;
+const WORLD = { x: -HEIGHT - 100, y: -250, w: WIDTH + HEIGHT + 200, h: (WIDTH + HEIGHT) / 2 + 400 };
 /** จำนวนพิกเซลจริงต่อหนึ่งพิกเซลบนหน้าเว็บ */
 export const pixelRatio = () => Math.min(window.devicePixelRatio || 1, 2);
+
+const PADDY_KEYS = ['paddy_plowed', 'paddy', 'paddy_green', 'paddy_ripe', 'paddy_stubble'];
+const TREE_KEYS = ['tree_mango', 'tree_mango_bare', 'tree_mango_flower', 'tree_mango_green',
+  'tree_banana', 'tree_banana_young', 'tree_banana_ripe'];
+const NAMES: Record<string, string> = {
+  auntie: 'ป้าน้อย', mother: 'แม่', father: 'พ่อ', friend: 'ต้อม', love_f: 'มะปราง', love_m: 'พี่ภูมิ',
+  monk: 'หลวงตา', farmer: 'ลุงมั่น', teacher: 'ครูแววดาว', officer: 'ปลัดวิชัย', headman: 'กำนันเฮง',
+  tycoon: 'เสี่ยกิต', nurse: 'พยาบาลฝน', police: 'ดาบสมศรี', reporter: 'มะลิ',
+};
+
+const INTRO: ui.Slide[] = [
+  { image: 'city_office', text: 'ตีสองแล้ว แฟ้มบนโต๊ะยังสูงเท่าเดิม' },
+  { image: 'city_traffic', text: 'สองชั่วโมงบนรถเมล์ ขยับได้สามป้าย' },
+  { image: 'leaving', text: 'เช้าวันหนึ่ง คุณยื่นใบลา แล้วไม่หันกลับไปอีก' },
+  { image: 'title', text: 'บ้านดอน ชีวิตใหม่เริ่มตรงนี้ จะเป็นชาวนา พ่อค้า หรือใหญ่โตแค่ไหน คุณเลือกเอง' },
+];
+
+const stored = () => {
+  try {
+    return parseSave(localStorage.getItem(SAVE_KEY));
+  } catch {
+    return null;
+  }
+};
 
 function loadZoom() {
   try {
@@ -33,69 +62,76 @@ function loadZoom() {
   }
 }
 
-function loadState(): State {
-  try {
-    return parseSave(localStorage.getItem(SAVE_KEY)) ?? newState();
-  } catch {
-    return newState();
-  }
-}
+interface Occluder { at: Point; image: Phaser.GameObjects.Image; building: boolean }
+
+/** ธงหนึ่งผืน: มุมซ้ายบนติดเสา ขนาดเป็นพิกเซลในโลกเกม */
+interface Flag { x: number; y: number; w: number; h: number; phase: number; graphics: Phaser.GameObjects.Graphics }
+
+/** แถบสีธงชาติไทยจากบนลงล่าง: สี และสัดส่วนความสูง (รวม 6 ส่วน) */
+const THAI_FLAG: [number, number][] = [[0xa51931, 1], [0xf4f5f8, 1], [0x2d2a4a, 2], [0xf4f5f8, 1], [0xa51931, 1]];
 
 export class Village extends Phaser.Scene {
-  private state = loadState();
+  private state: State = stored() ?? newState();
   private at: Point = { ...START };
   private player!: Phaser.GameObjects.Sprite;
+  private angler!: Phaser.GameObjects.Image;
   private shadow!: Phaser.GameObjects.Ellipse;
-  private marker!: Phaser.GameObjects.Container;
-  private occluders: { at: Point; image: Phaser.GameObjects.Image; building: boolean }[] = [];
+  private home!: Phaser.GameObjects.Image;
+  private markers = new Map<string, Phaser.GameObjects.Container>();
+  private plants: { kind: 'mango' | 'banana'; image: Phaser.GameObjects.Image }[] = [];
+  private tiles: { x: number; y: number; texture: Phaser.Textures.CanvasTexture }[] = [];
+  private painted = '';
+  private occluders: Occluder[] = [];
+  private flags: Flag[] = [];
   private signs: Phaser.GameObjects.Text[] = [];
   private zoom = loadZoom();
   private pinch = 0;
   private held = new Set<string>();
   private touching = false;
-  private sleeping = false;
+  private busy = false;
   private stride = 0;
   private before: Point = { ...START };
 
   preload() {
-    for (const { id } of BUILDINGS) this.load.image(id, `art/${id}.png`);
-    for (const key of ['grass', 'dirt', 'auntie_stand', 'tree_mango', 'tree_banana']) this.load.image(key, `art/${key}.png`);
+    const images = [
+      ...Object.keys(meta.buildings), ...TREE_KEYS, ...new Set(PROPS.map((p) => p.key)),
+      ...NPCS.map((n) => `npc_${n.id === 'auntie' ? 'auntie_stand' : n.id}`),
+      ...['grass', 'dirt', 'asphalt', 'water', ...PADDY_KEYS].map((t) => `tex_${t}`),
+      'fish_front', 'fish_back',
+    ];
+    for (const key of images) this.load.image(key, `art/${key}.png`);
     for (const key of ['player_front', 'player_back']) this.load.spritesheet(key, `art/${key}.png`, meta.player);
     this.load.on('loaderror', (file: Phaser.Loader.File) => ui.toast(`โหลดภาพไม่สำเร็จ: ${file.key}`));
+    const loading = document.getElementById('loading')!;
+    this.load.on('progress', (value: number) => (loading.textContent = `กำลังโหลดบ้านดอน... ${Math.round(value * 100)}%`));
+    this.load.once('complete', () => (loading.hidden = true));
   }
 
   create() {
-    this.paintGround();
-    for (const b of BUILDINGS) {
-      const { x, y } = toScreen(b);
-      const image = this.add.image(x, y, b.id).setOrigin(b.originX, b.originY).setScale(ART).setDepth(buildingDepth(b.id));
-      this.occluders.push({ at: b, image, building: true });
-      this.sign(x, y + 14, b.label);
-    }
-    for (const tree of TREES) {
-      const { x, y } = toScreen(tree);
-      const image = this.add.image(x, y, tree.kind).setOrigin(0.5, 0.96).setScale(tree.scale * ART).setFlipX((tree.u + tree.v) % 2 > 0.9)
-        .setDepth(depthOf(tree));
-      this.occluders.push({ at: tree, image, building: false });
-      this.add.ellipse(x, y, 90 * tree.scale, 30 * tree.scale, 0x000000, 0.22).setDepth(1);
-    }
-    this.addAuntie();
+    this.createGround();
+    this.createBuildings();
+    this.createPlants();
+    this.createProps();
+    this.createWires();
+    this.createFlags();
+    this.createPeople();
     this.shadow = this.add.ellipse(0, 0, 40, 16, 0x000000, 0.28);
     this.player = this.add.sprite(0, 0, 'player_front', IDLE_FRAME).setOrigin(0.5, 0.97).setScale(ART);
+    this.angler = this.add.image(0, 0, 'fish_back').setScale(ART).setVisible(false);
     this.addButterflies();
+    this.refreshWorld();
     this.place();
-    this.cameras.main.setBounds(-SIZE, -150, SIZE * 2, SIZE + 300);
+    this.cameras.main.setBounds(WORLD.x, WORLD.y, WORLD.w, WORLD.h);
     this.cameras.main.startFollow(this.player, false, 0.12, 0.12, 0, 40);
     this.fitCamera();
     this.scale.on('resize', this.fitCamera, this);
     this.bindInput();
-    ui.showStats(this.state);
-    ui.toast('เดินด้วย WASD ลูกศร หรือแตะค้างบนพื้น');
+    this.openTitle();
   }
 
   update(_time: number, delta: number) {
     const seconds = Math.min(delta, 50) / 1000;
-    const busy = ui.dialogOpen() || this.sleeping;
+    const busy = this.isBusy();
     let x = 0;
     let y = 0;
     if (!busy) {
@@ -130,19 +166,37 @@ export class Village extends Phaser.Scene {
     }
     this.place();
     this.fadeSigns();
-    this.marker.y = toScreen(AUNTIE).y - 134 + Math.sin(this.time.now / 260) * 4;
-    ui.showPrompt(busy ? null : nearestSpot(this.at)?.label ?? null);
+    this.waveFlags();
+    const bob = Math.sin(this.time.now / 260) * 4;
+    for (const [id, marker] of this.markers) {
+      const npc = NPCS.find((n) => n.id === id)!;
+      marker.y = toScreen(npc.at).y - 134 + bob;
+      marker.setVisible(!this.state.today.includes(id === 'auntie' ? 'auntie' : `npc:${id}`));
+    }
+    const spot = busy ? null : nearestSpot(this.at);
+    ui.showPrompt(spot ? this.labelFor(spot) : null);
   }
 
+  private isBusy() {
+    return this.busy || ui.dialogOpen() || ui.storyOpen();
+  }
+
+  private labelFor(spot: { id: string; label: string }) {
+    return spot.id.startsWith('npc_') ? `คุยกับ${NAMES[spot.id.slice(4)]}` : spot.label;
+  }
+
+  // ---------- การโต้ตอบ ----------
   interact() {
-    if (ui.dialogOpen() || this.sleeping) return;
+    if (this.isBusy()) return;
     const spot = nearestSpot(this.at);
     if (!spot) return;
     this.held.clear();
     this.touching = false;
-    if (spot.id === 'auntie') this.converse(auntieScene(this.state));
-    else if (spot.id === 'temple') this.converse(templeScene(this.state));
-    else this.bedtime();
+    if (spot.id.startsWith('npc_')) this.converse(personScene(this.state, spot.id.slice(4)));
+    else if (spot.id === 'home') this.homeMenu();
+    else if (spot.id === 'fishing') this.fish();
+    else if (spot.id === 'bus') this.busMenu();
+    else this.converse(placeScene(this.state, spot.id));
   }
 
   private converse(scene: Scene) {
@@ -150,31 +204,120 @@ export class Village extends Phaser.Scene {
       this.state = apply(this.state, choice);
       this.save();
       ui.showStats(this.state);
-      ui.showReply(choice.reply);
+      if (choice.memory === 'harvest') {
+        ui.closeDialog();
+        ui.showStory([{ image: 'harvest', text: choice.reply }], 'กลับบ้าน');
+      } else {
+        ui.showReply(choice.reply);
+      }
+    });
+  }
+
+  private homeMenu() {
+    const next = HOUSES[this.state.house + 1];
+    const sleepChoice = { label: 'นอนถึงเช้า', reply: '' };
+    const upgrade = next && { label: `ปรับปรุงเป็น${next.name} (${next.cost.toLocaleString()} บาท)`, reply: '',
+      effects: { money: -next.cost } };
+    const scene: Scene = {
+      speaker: HOUSES[this.state.house].name, text: 'จะทำอะไรดี',
+      choices: [sleepChoice, ...(upgrade ? [upgrade] : []), { label: 'ยังก่อน', reply: '' }],
+    };
+    ui.openDialog(this.state, scene, (choice) => {
+      ui.closeDialog();
+      if (choice === sleepChoice) this.bedtime();
+      if (choice === upgrade && !blocker(this.state, upgrade)) {
+        this.state = upgradeHouse(this.state);
+        this.save();
+        this.refreshWorld();
+        ui.showStats(this.state);
+        ui.toast(`บ้านใหม่เสร็จแล้ว: ${HOUSES[this.state.house].name}`);
+      }
     });
   }
 
   private bedtime() {
-    const go = { label: 'นอนถึงเช้า', reply: '' };
-    const scene: Scene = {
-      speaker: 'บ้านของคุณ', text: 'จะเข้านอนเลยไหม',
-      choices: [go, { label: 'ยังก่อน', reply: '' }],
-    };
-    ui.openDialog(this.state, scene, (choice) => {
-      ui.closeDialog();
-      if (choice !== go) return;
-      this.sleeping = true;
-      const camera = this.cameras.main;
-      camera.once('camerafadeoutcomplete', () => {
-        this.state = sleep(this.state);
-        this.save();
-        ui.showStats(this.state);
-        ui.toast(`เช้าวันที่ ${this.state.day} บันทึกเกมแล้ว`);
-        this.sleeping = false;
-        camera.fadeIn(500);
-      });
-      camera.fadeOut(350);
+    this.busy = true;
+    const camera = this.cameras.main;
+    camera.once('camerafadeoutcomplete', () => {
+      const last = this.state.day === LAST_DAY;
+      this.state = sleep(this.state);
+      this.save();
+      this.refreshWorld();
+      ui.showStats(this.state);
+      this.busy = false;
+      camera.fadeIn(500);
+      const event = morningEvent(this.state.day);
+      if (last) this.ending('ending', 'ครบสามปีที่บ้านดอน');
+      else if (event) ui.showStory([{ image: event.image, text: `${event.title}: ${event.text}` }], 'ต่อไป');
+      else ui.toast(`เช้าวันที่ ${this.state.day} บันทึกเกมแล้ว`);
     });
+    camera.fadeOut(350);
+  }
+
+  private fish() {
+    if (this.state.today.includes('fishing')) {
+      ui.toast('วันนี้ตกปลาแล้ว พรุ่งนี้ค่อยมาใหม่');
+      return;
+    }
+    const cost = { label: 'ตกปลา', reply: '', effects: { energy: -15 }, daily: 'fishing' };
+    if (blocker(this.state, cost)) {
+      ui.toast('เหนื่อยเกินไป กลับไปนอนก่อน');
+      return;
+    }
+    this.busy = true;
+    // ยืนบนฝั่ง เหวี่ยงเบ็ดไปทางบ่อ
+    const { x, y } = toScreen(this.at);
+    this.angler.setPosition(x, y).setOrigin(meta.fishing.fish_back.originX, 0.97)
+      .setDepth(depthOf(this.at)).setVisible(true);
+    this.player.setVisible(false);
+    ui.toast('รอปลากินเบ็ด...');
+    this.time.delayedCall(2600, () => {
+      const result = fishingResult(Math.random());
+      this.state = apply(apply(this.state, cost),
+        { label: '', reply: '', effects: { money: result.money, happiness: result.happiness } });
+      this.save();
+      ui.showStats(this.state);
+      this.angler.setVisible(false);
+      this.player.setVisible(true);
+      this.busy = false;
+      ui.toast(result.text);
+    });
+  }
+
+  private busMenu() {
+    const leave = { label: 'ขึ้นรถกลับเข้าเมือง (จบชีวิตนี้)', reply: '' };
+    ui.openDialog(this.state, {
+      speaker: 'ท่ารถ', text: 'รถเข้ากรุงเทพฯ ออกวันละเที่ยว', choices: [{ label: 'ยังอยากอยู่ต่อ', reply: '' }, leave],
+    }, (choice) => {
+      ui.closeDialog();
+      if (choice === leave) this.ending('return_city', 'คุณกลับเข้าเมือง');
+    });
+  }
+
+  private ending(image: string, title: string) {
+    const { day, money, happiness, bonds, house } = this.state;
+    const closest = Object.entries(bonds).sort((a, b) => b[1] - a[1])[0];
+    const summary = `${title} อายุ ${ageOf(Math.min(day, LAST_DAY))} ปี | เงิน ${money.toLocaleString()} บาท | ความสุข ${happiness}`
+      + ` | ${HOUSES[house].name}${closest ? ` | สนิทที่สุด: ${NAMES[closest[0]]} (${closest[1]})` : ''}`;
+    ui.showStory([{ image, text: summary }], image === 'ending' ? 'ใช้ชีวิตต่อ' : 'เปลี่ยนใจ อยู่ต่อ');
+  }
+
+  private openTitle() {
+    const begin = () => {
+      this.state = newState();
+      this.at = { ...START };
+      this.save();
+      this.refreshWorld();
+      this.cameras.main.centerOn(...(Object.values(toScreen(this.at)) as [number, number]));
+      ui.showStats(this.state);
+      ui.showStory(INTRO, 'เริ่มชีวิตใหม่', () => ui.toast('เดินด้วย WASD ลูกศร หรือแตะค้างบนพื้น ลองกลับบ้านดูก่อน'));
+    };
+    ui.showStats(this.state);
+    const saved = stored();
+    ui.showTitle(saved ? [
+      { label: `เล่นต่อ (วันที่ ${saved.day})`, action: () => {} },
+      { label: 'เริ่มชีวิตใหม่', action: begin },
+    ] : [{ label: 'เริ่มชีวิตใหม่', action: begin }]);
   }
 
   private save() {
@@ -185,6 +328,279 @@ export class Village extends Phaser.Scene {
     }
   }
 
+  // ---------- สร้างฉาก ----------
+  private createBuildings() {
+    for (const b of BUILDINGS) {
+      const { x, y } = toScreen(b);
+      const image = this.add.image(x, y, b.art).setOrigin(b.originX, b.originY).setScale(ART)
+        .setDepth(buildingDepth(b));
+      if (b.id === 'home') this.home = image;
+      this.occluders.push({ at: b, image, building: true });
+      this.sign(x, y + 14, b.label);
+    }
+    const pier = meta.buildings.fishing_pier;
+    const { x, y } = toScreen(PIER);
+    this.add.image(x, y, 'fishing_pier').setOrigin(pier.originX, pier.originY).setScale(ART).setDepth(-5);
+  }
+
+  private standing(at: Point, key: string, scale = 1, shadow = 0) {
+    const { x, y } = toScreen(at);
+    if (shadow) this.add.ellipse(x, y, shadow * scale, shadow * scale * 0.34, 0x000000, 0.22).setDepth(-4);
+    return this.add.image(x, y, key).setOrigin(0.5, 0.96).setScale(scale * ART).setDepth(depthOf(at));
+  }
+
+  private createPlants() {
+    for (const tree of [...TREES, ...FRUIT_TREES.map((t) => ({ ...t, scale: 1 }))]) {
+      const image = this.standing(tree, tree.kind === 'mango' ? 'tree_mango' : 'tree_banana', tree.scale, 90)
+        .setFlipX((tree.u + tree.v) % 2 > 0.9);
+      this.plants.push({ kind: tree.kind, image });
+      this.occluders.push({ at: tree, image, building: false });
+    }
+  }
+
+  private createProps() {
+    for (const prop of PROPS) {
+      const flat = prop.key === 'lotus';
+      const image = this.standing(prop, prop.key, 1, flat ? 0 : Math.max(prop.radius * 2, 30));
+      if (flat) image.setDepth(-4);
+      else this.occluders.push({ at: prop, image, building: false });
+      // สัตว์ขยับเบา ๆ ให้ดูมีชีวิต
+      if (['dog', 'cat', 'rooster', 'hen', 'buffalo', 'ducks'].includes(prop.key)) {
+        this.tweens.add({ targets: image, scaleY: ART * 1.04, duration: 700 + (prop.u % 500), yoyo: true, repeat: -1,
+          ease: 'Sine.easeInOut' });
+      }
+    }
+  }
+
+  /** สายไฟสามเส้นหย่อนระหว่างหัวเสาที่ติดกัน */
+  private createWires() {
+    for (const line of POLE_LINES) {
+      line.slice(1).forEach((to, index) => {
+        const from = line[index];
+        const a = toScreen(from);
+        const b = toScreen(to);
+        const g = this.add.graphics().setDepth(depthOf({ u: (from.u + to.u) / 2, v: from.v }) + 0.5);
+        g.lineStyle(1.3, 0x1b1b22, 0.9);
+        // จุดยึดบนคานเสา: ปลายซ้ายล่าง กลาง ปลายขวาบน
+        for (const [dx, dy] of [[-19, -188], [0, -204], [19, -206]]) {
+          const curve = new Phaser.Curves.QuadraticBezier(
+            new Phaser.Math.Vector2(a.x + dx, a.y + dy),
+            new Phaser.Math.Vector2((a.x + b.x) / 2 + dx, (a.y + b.y) / 2 + dy + 34),
+            new Phaser.Math.Vector2(b.x + dx, b.y + dy));
+          curve.draw(g, 24);
+        }
+      });
+    }
+  }
+
+  private createFlags() {
+    const add = (x: number, y: number, w: number, h: number, depth: number) =>
+      this.flags.push({ x, y, w, h, phase: this.flags.length * 1.7, graphics: this.add.graphics().setDepth(depth) });
+    // อาคารที่ภาพมีเสาธงอยู่แล้ว ใช้ตำแหน่งจากภาพ
+    for (const b of BUILDINGS) {
+      const flag = (meta.buildings[b.art as keyof typeof meta.buildings] as { flag?: Flag }).flag;
+      if (!flag) continue;
+      const { x, y } = toScreen(b);
+      add(x + flag.x, y + flag.y, flag.w, flag.h, buildingDepth(b) + 0.2);
+    }
+    for (const pole of FLAG_POLES) {
+      const { x, y } = toScreen(pole);
+      const depth = depthOf(pole);
+      this.add.ellipse(x, y, 22, 8, 0x000000, 0.25).setDepth(-4);
+      const g = this.add.graphics().setDepth(depth);
+      g.fillStyle(0x9aa0a8).fillRect(x - 2, y - 170, 4, 170).fillStyle(0xd9b44a).fillCircle(x, y - 172, 4);
+      add(x + 2, y - 168, 46, 31, depth + 0.001);
+    }
+  }
+
+  /** วาดธงเป็นริ้วแนวตั้งเล็ก ๆ ให้พลิ้วตามคลื่น ปลายธงแกว่งมากกว่าโคนเสา */
+  private waveFlags() {
+    const time = this.time.now / 170;
+    const strips = 18;
+    for (const flag of this.flags) {
+      const g = flag.graphics.clear();
+      const width = flag.w / strips;
+      for (let i = 0; i < strips; i++) {
+        const along = i / (strips - 1);
+        const wave = Math.sin(time - along * 6 + flag.phase);
+        const lift = wave * flag.h * 0.12 * along;
+        let y = flag.y + lift;
+        for (const [color, parts] of THAI_FLAG) {
+          // เงาตามลอนคลื่น
+          const shade = 1 - 0.18 * along * Math.max(0, -Math.cos(time - along * 6 + flag.phase));
+          const base = Phaser.Display.Color.IntegerToRGB(color);
+          g.fillStyle(Phaser.Display.Color.GetColor(base.r * shade, base.g * shade, base.b * shade));
+          // เผื่อความสูงเล็กน้อยเพื่อบังธงนิ่งที่อยู่ในภาพ
+          const height = (flag.h * 1.08 * parts) / 6;
+          g.fillRect(flag.x + i * width, y, width + 0.6, height + 0.4);
+          y += height;
+        }
+      }
+    }
+  }
+
+  private createPeople() {
+    for (const npc of NPCS) {
+      this.standing(npc.at, npc.id === 'auntie' ? 'npc_auntie_stand' : `npc_${npc.id}`, 1, 44);
+      const { x, y } = toScreen(npc.at);
+      // เครื่องหมายบอกว่าวันนี้ยังคุยได้
+      const ring = this.add.circle(0, 0, 13, 0xffd34d).setStrokeStyle(3, 0x1d2238);
+      const mark = this.add.text(0, 0, '!', { fontFamily: FONT, fontSize: '20px', fontStyle: 'bold', color: '#1d2238' })
+        .setOrigin(0.5).setResolution(3);
+      this.markers.set(npc.id, this.add.container(x, y - 134, [ring, mark]).setDepth(100002));
+      this.sign(x, y + 12, NAMES[npc.id]);
+    }
+  }
+
+  private sign(x: number, y: number, text: string) {
+    const label = this.add.text(x, y, text, {
+      fontFamily: FONT, fontSize: '15px', color: '#fff6df',
+      backgroundColor: '#1d2238cc', padding: { x: 7, y: 3 },
+    }).setOrigin(0.5, 0).setDepth(100001).setResolution(3);
+    this.signs.push(label);
+  }
+
+  /** อัปเดตสิ่งที่เปลี่ยนตามฤดูและระดับบ้าน */
+  private refreshWorld() {
+    const now = stages(this.state.day);
+    for (const plant of this.plants) plant.image.setTexture(now[plant.kind]);
+    const house = HOUSES[this.state.house].art as keyof typeof meta.buildings;
+    const art = meta.buildings[house];
+    this.home.setTexture(house).setOrigin(art.originX, art.originY);
+    // พื้นต้องวาดใหม่เมื่อฤดูหรือทางเข้าบ้านเปลี่ยน
+    if (`${now.paddy} ${house}` !== this.painted) {
+      this.painted = `${now.paddy} ${house}`;
+      this.paintGround(now.paddy, pathsFor(house));
+    }
+  }
+
+  private createGround() {
+    for (let x = 0; x < WORLD.w; x += TILE) {
+      for (let y = 0; y < WORLD.h; y += TILE) {
+        const key = `ground_${x}_${y}`;
+        const texture = this.textures.createCanvas(key, TILE, TILE)!;
+        this.tiles.push({ x: WORLD.x + x, y: WORLD.y + y, texture });
+        this.add.image(WORLD.x + x, WORLD.y + y, key).setOrigin(0).setDepth(-10);
+      }
+    }
+  }
+
+  /** วาดหญ้า นา บ่อน้ำ ถนน และทางเดินลงทุกแผ่นพื้น */
+  private paintGround(paddy: string, paths: Rect[]) {
+    for (const tile of this.tiles) {
+      const g = tile.texture.getContext();
+      g.save();
+      g.translate(-tile.x, -tile.y);
+      const pattern = (key: string, scale = ART) => {
+        const fill = g.createPattern(this.textures.get(`tex_${key}`).getSourceImage() as HTMLImageElement, 'repeat')!;
+        fill.setTransform(new DOMMatrix().scale(scale));
+        return fill;
+      };
+      g.save();
+      // จากนี้วาดด้วยพิกัดพื้น (u, v)
+      g.transform(1, 0.5, -1, 0.5, 0, 0);
+      const grass = pattern('grass');
+      g.fillStyle = grass;
+      g.fillRect(-2500, -2500, WIDTH + 5000, HEIGHT + 5000);
+      g.fillStyle = 'rgba(0, 30, 0, 0.35)';
+      g.fillRect(-2500, -2500, WIDTH + 5000, HEIGHT + 5000);
+      g.fillStyle = grass;
+      g.fillRect(0, 0, WIDTH, HEIGHT);
+      for (const field of FIELDS) {
+        g.fillStyle = '#8a6a43';
+        g.fillRect(field.u - 12, field.v - 12, field.w + 24, field.h + 24);
+        g.fillStyle = pattern(paddy, 0.32);
+        g.fillRect(field.u, field.v, field.w, field.h);
+      }
+      g.fillStyle = '#7d6a45';
+      g.fillRect(POND.u - 16, POND.v - 16, POND.w + 32, POND.h + 32);
+      g.fillStyle = pattern('water');
+      g.fillRect(POND.u, POND.v, POND.w, POND.h);
+      for (const road of ROADS) {
+        g.fillStyle = 'rgba(60, 40, 20, 0.4)';
+        g.fillRect(road.u - 5, road.v - 5, road.w + 10, road.h + 10);
+      }
+      for (const road of ROADS) {
+        g.fillStyle = pattern(road.surface);
+        g.fillRect(road.u, road.v, road.w, road.h);
+      }
+      // ทางเดินคอนกรีตเทเรียบ มีขอบและร่องแบ่งแผ่น ปลายบานออกเล็กน้อยตรงถนน
+      for (const path of paths) {
+        const alongU = path.w > path.h && path.h <= 80;
+        g.fillStyle = '#7f776a';
+        g.fillRect(path.u - 5, path.v - 3, path.w + 10, path.h + 6);
+        g.fillStyle = '#bcb4a4';
+        g.fillRect(path.u, path.v, path.w, path.h);
+        g.fillStyle = '#a39b8c';
+        for (let at = 34; at < (alongU ? path.w : path.h); at += 34) {
+          if (alongU) g.fillRect(path.u + at, path.v, 2, path.h);
+          else g.fillRect(path.u, path.v + at, path.w, 2);
+        }
+        if (!alongU) {
+          g.fillStyle = '#bcb4a4';
+          g.beginPath();
+          g.moveTo(path.u, path.v + path.h - 22);
+          g.lineTo(path.u + path.w, path.v + path.h - 22);
+          g.lineTo(path.u + path.w + 16, path.v + path.h);
+          g.lineTo(path.u - 16, path.v + path.h);
+          g.fill();
+        }
+      }
+      g.restore();
+      this.scatterDetails(g, paths);
+      g.restore();
+      tile.texture.refresh();
+    }
+  }
+
+  /** กอหญ้าและดอกไม้ สุ่มแบบคงที่ทุกครั้ง */
+  private scatterDetails(g: CanvasRenderingContext2D, paths: Rect[]) {
+    const random = new Phaser.Math.RandomDataGenerator(['ban-don']);
+    const areas = [...ROADS, ...paths, ...FIELDS, POND];
+    const dot = (x: number, y: number, rx: number, ry: number, color: string) => {
+      g.fillStyle = color;
+      g.beginPath();
+      g.ellipse(x, y, rx, ry, 0, 0, Math.PI * 2);
+      g.fill();
+    };
+    for (let i = 0; i < 4200; i++) {
+      const point = { u: random.between(0, WIDTH), v: random.between(0, HEIGHT) };
+      if (areas.some((a) => point.u > a.u - 16 && point.u < a.u + a.w + 16
+        && point.v > a.v - 16 && point.v < a.v + a.h + 16)) continue;
+      const { x, y } = toScreen(point);
+      if (i % 6 === 0) {
+        const petal = random.pick(['#ffffff', '#ffd84d', '#ff8fb1', '#c9a2ff']);
+        for (const [dx, dy] of [[-3, 0], [3, 0], [0, -2], [0, 2]]) dot(x + dx, y + dy, 2.2, 1.6, petal);
+        dot(x, y, 1.6, 1.2, '#e8890c');
+      } else {
+        g.strokeStyle = random.pick(['#3f7f35', '#5c9c3f', '#8cbf55']);
+        g.lineWidth = 1.4;
+        g.beginPath();
+        for (const lean of [-5, -1, 4]) {
+          g.moveTo(x, y);
+          g.quadraticCurveTo(x + lean * 0.4, y - 5, x + lean, y - random.between(6, 11));
+        }
+        g.stroke();
+      }
+    }
+  }
+
+  private addButterflies() {
+    const colors = [0xffd84d, 0xffffff, 0xff9a3c, 0x9fd8ff];
+    for (let i = 0; i < 18; i++) {
+      const home = toScreen({ u: 150 + ((i * 571) % (WIDTH - 300)), v: 360 + ((i * 397) % (HEIGHT - 600)) });
+      const wing = (x: number) => this.add.ellipse(x, 0, 7, 9, colors[i % colors.length]);
+      const butterfly = this.add.container(home.x, home.y - 40, [wing(-3.5), wing(3.5)]).setDepth(100000);
+      const loop = (props: object, duration: number) => this.tweens.add({
+        targets: butterfly, duration, yoyo: true, repeat: -1, ease: 'Sine.easeInOut', ...props,
+      });
+      loop({ scaleX: 0.2 }, 90 + i * 6);
+      loop({ x: home.x + 70 - (i % 3) * 60 }, 3200 + i * 200);
+      loop({ y: home.y - 80 }, 1500 + i * 120);
+    }
+  }
+
+  // ---------- ภาพและกล้อง ----------
   private place() {
     const { x, y } = toScreen(this.at);
     const depth = depthOf(this.at);
@@ -194,134 +610,18 @@ export class Village extends Phaser.Scene {
     // สิ่งที่บังตัวละคร (อาคารหรือต้นไม้) จะจางลงอย่างนุ่มนวล
     for (const item of this.occluders) {
       const inFront = item.building ? behind(this.at, item.at) : item.image.depth > depth;
-      const hidden = inFront && item.image.getBounds().contains(x, y - 50);
+      const hidden = inFront && Math.abs(item.image.x - x) < 700 && item.image.getBounds().contains(x, y - 50);
       item.image.setAlpha(Phaser.Math.Linear(item.image.alpha, hidden ? 0.35 : 1, 0.25));
     }
-  }
-
-  private addAuntie() {
-    const { x, y } = toScreen(AUNTIE);
-    const depth = depthOf(AUNTIE);
-    this.add.ellipse(x, y, 44, 16, 0x000000, 0.28).setDepth(depth - 0.001);
-    this.add.image(x, y, 'auntie_stand').setOrigin(0.5, 0.96).setScale(ART).setDepth(depth);
-    // เครื่องหมายบอกว่าคุยด้วยได้
-    const ring = this.add.circle(0, 0, 14, 0xffd34d).setStrokeStyle(3, 0x1d2238);
-    const mark = this.add.text(0, 0, '!', { fontFamily: FONT, fontSize: '22px', fontStyle: 'bold', color: '#1d2238' })
-      .setOrigin(0.5).setResolution(3);
-    this.marker = this.add.container(x, y - 134, [ring, mark]).setDepth(900);
-    this.sign(x, y + 14, 'ป้าน้อย');
-  }
-
-  private sign(x: number, y: number, text: string) {
-    const label = this.add.text(x, y, text, {
-      fontFamily: FONT, fontSize: '16px', color: '#fff6df',
-      backgroundColor: '#1d2238cc', padding: { x: 8, y: 4 },
-    }).setOrigin(0.5, 0).setDepth(900).setResolution(3);
-    this.signs.push(label);
   }
 
   /** ป้ายชื่อที่ทับตัวละครจะจางจนเกือบมองไม่เห็น */
   private fadeSigns() {
     const body = new Phaser.Geom.Rectangle(this.player.x - 22, this.player.y - 100, 44, 104);
     for (const label of this.signs) {
-      const covering = Phaser.Geom.Intersects.RectangleToRectangle(label.getBounds(), body);
+      const covering = Math.abs(label.x - this.player.x) < 200
+        && Phaser.Geom.Intersects.RectangleToRectangle(label.getBounds(), body);
       label.setAlpha(Phaser.Math.Linear(label.alpha, covering ? 0.12 : 1, 0.25));
-    }
-  }
-
-  /** วาดพื้น ถนน และต้นไม้ลงภาพเดียว */
-  private paintGround() {
-    const width = SIZE * 2;
-    const height = SIZE + 300;
-    const canvas = this.textures.createCanvas('ground', width * GROUND_RES, height * GROUND_RES)!;
-    const g = canvas.getContext();
-    g.scale(GROUND_RES, GROUND_RES);
-    const pattern = (key: string) => {
-      const fill = g.createPattern(this.textures.get(key).getSourceImage() as HTMLImageElement, 'repeat')!;
-      fill.setTransform(new DOMMatrix().scale(ART));
-      return fill;
-    };
-    const grass = pattern('grass');
-    g.save();
-    g.translate(SIZE, 150);
-    g.transform(1, 0.5, -1, 0.5, 0, 0);
-    g.fillStyle = grass;
-    g.fillRect(-SIZE, -SIZE, SIZE * 3, SIZE * 3);
-    g.fillStyle = 'rgba(0, 30, 0, 0.35)';
-    g.fillRect(-SIZE, -SIZE, SIZE * 3, SIZE * 3);
-    g.fillStyle = grass;
-    g.fillRect(0, 0, SIZE, SIZE);
-    // นาข้าวฝั่งตรงข้ามถนน
-    for (let u = 90; u < SIZE - 300; u += 340) {
-      const v = ROAD.v + ROAD.width + 150;
-      g.fillStyle = '#8a6a43';
-      g.fillRect(u - 10, v - 10, 300, 320);
-      g.fillStyle = '#6fa8a0';
-      g.fillRect(u, v, 280, 300);
-      g.fillStyle = '#8fcf4a';
-      for (let row = 14; row < 300; row += 24) {
-        for (let col = 12; col < 280; col += 18) g.fillRect(u + col, v + row, 7, 7);
-      }
-    }
-    // ถนนใหญ่และทางเดินเข้าอาคาร
-    g.fillStyle = pattern('dirt');
-    g.fillRect(-SIZE, ROAD.v, SIZE * 3, ROAD.width);
-    for (const path of PATHS) g.fillRect(path.u, path.v, path.w, path.h);
-    g.fillStyle = 'rgba(70, 45, 20, 0.35)';
-    g.fillRect(-SIZE, ROAD.v, SIZE * 3, 5);
-    g.fillRect(-SIZE, ROAD.v + ROAD.width - 5, SIZE * 3, 5);
-    g.restore();
-    this.scatterDetails(g);
-    canvas.refresh();
-    this.add.image(-SIZE, -150, 'ground').setOrigin(0).setScale(1 / GROUND_RES).setDepth(0);
-  }
-
-  /** กอหญ้า ดอกไม้ และก้อนกรวด สุ่มแบบคงที่ทุกครั้งที่เปิดเกม */
-  private scatterDetails(g: CanvasRenderingContext2D) {
-    const random = new Phaser.Math.RandomDataGenerator(['ban-don']);
-    const onRoad = (v: number) => v > ROAD.v - 8 && v < ROAD.v + ROAD.width + 8;
-    const dot = (x: number, y: number, rx: number, ry: number, color: string) => {
-      g.fillStyle = color;
-      g.beginPath();
-      g.ellipse(x, y, rx, ry, 0, 0, Math.PI * 2);
-      g.fill();
-    };
-    for (let i = 0; i < 1600; i++) {
-      const point = { u: random.between(0, SIZE), v: random.between(0, ROAD.v + ROAD.width + 130) };
-      const { x, y } = toScreen(point);
-      const px = x + SIZE;
-      const py = y + 150;
-      if (onRoad(point.v)) {
-        dot(px, py, random.between(1, 3), 1.5, random.pick(['#8d7355', '#c9ac85', '#6f5a42']));
-      } else if (i % 5 === 0) {
-        const petal = random.pick(['#ffffff', '#ffd84d', '#ff8fb1', '#c9a2ff']);
-        for (const [dx, dy] of [[-3, 0], [3, 0], [0, -2], [0, 2]]) dot(px + dx, py + dy, 2.2, 1.6, petal);
-        dot(px, py, 1.6, 1.2, '#e8890c');
-      } else {
-        g.strokeStyle = random.pick(['#3f7f35', '#5c9c3f', '#8cbf55']);
-        g.lineWidth = 1.4;
-        g.beginPath();
-        for (const lean of [-5, -1, 4]) {
-          g.moveTo(px, py);
-          g.quadraticCurveTo(px + lean * 0.4, py - 5, px + lean, py - random.between(6, 11));
-        }
-        g.stroke();
-      }
-    }
-  }
-
-  private addButterflies() {
-    const colors = [0xffd84d, 0xffffff, 0xff9a3c, 0x9fd8ff];
-    for (let i = 0; i < 10; i++) {
-      const home = toScreen({ u: 150 + ((i * 271) % 1100), v: 380 + ((i * 97) % 240) });
-      const wing = (x: number) => this.add.ellipse(x, 0, 7, 9, colors[i % colors.length]);
-      const butterfly = this.add.container(home.x, home.y - 40, [wing(-3.5), wing(3.5)]).setDepth(800);
-      const loop = (props: object, duration: number) => this.tweens.add({
-        targets: butterfly, duration, yoyo: true, repeat: -1, ease: 'Sine.easeInOut', ...props,
-      });
-      loop({ scaleX: 0.2 }, 90 + i * 6);
-      loop({ x: home.x + 70 - (i % 3) * 60 }, 3200 + i * 300);
-      loop({ y: home.y - 80 }, 1500 + i * 170);
     }
   }
 
@@ -342,6 +642,7 @@ export class Village extends Phaser.Scene {
     }
   }
 
+  // ---------- อินพุต ----------
   private bindZoom() {
     this.input.addPointer(1);
     this.input.on('wheel', (_p: unknown, _o: unknown, _dx: number, dy: number) =>
@@ -369,8 +670,15 @@ export class Village extends Phaser.Scene {
   private bindInput() {
     this.bindZoom();
     window.addEventListener('keydown', (event) => {
+      const number = /^(?:Digit|Numpad)([1-9])$/.exec(event.code)?.[1];
+      if (ui.storyOpen()) {
+        if (!event.repeat && (number || ['Enter', 'Space', 'KeyE'].includes(event.code))) {
+          event.preventDefault();
+          ui.storyPick(Number(number ?? 1));
+        }
+        return;
+      }
       if (ui.dialogOpen()) {
-        const number = /^(?:Digit|Numpad)([1-9])$/.exec(event.code)?.[1];
         if (number && !event.repeat) ui.pickByNumber(Number(number));
         if (event.code === 'Escape') ui.closeDialog();
         return;
@@ -389,14 +697,11 @@ export class Village extends Phaser.Scene {
       (event.currentTarget as HTMLButtonElement).blur();
       this.interact();
     });
-    document.getElementById('reset')!.addEventListener('click', () => {
-      if (!window.confirm('ลบเซฟและเริ่มใหม่?')) return;
-      try {
-        localStorage.removeItem(SAVE_KEY);
-      } catch {
-        // ไม่มีที่เก็บก็ไม่มีอะไรต้องลบ
-      }
-      window.location.reload();
+    document.getElementById('menu')!.addEventListener('click', (event) => {
+      (event.currentTarget as HTMLButtonElement).blur();
+      if (this.isBusy()) return;
+      this.held.clear();
+      this.openTitle();
     });
   }
 }

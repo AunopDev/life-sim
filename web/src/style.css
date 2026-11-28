@@ -5,8 +5,8 @@ body { font-family: 'Leelawadee UI', Tahoma, sans-serif; color: #fff6df; touch-a
 button { font: inherit; color: inherit; cursor: pointer; }
 
 #stats { position: fixed; top: 10px; left: 10px; right: 120px; display: flex; flex-wrap: wrap; gap: 6px; pointer-events: none; }
-.chip, #toast, #reset { background: #1d2238e0; border: 2px solid #6675b8; border-radius: 999px; padding: 4px 12px; }
-#reset { position: fixed; top: 10px; right: 10px; }
+.chip, #toast, #menu { background: #1d2238e0; border: 2px solid #6675b8; border-radius: 999px; padding: 4px 12px; }
+#menu { position: fixed; top: 10px; right: 10px; }
 #zoom { position: fixed; right: 10px; top: 56px; display: flex; flex-direction: column; gap: 6px; }
 #zoom button { width: 40px; height: 40px; font-size: 1.4rem; line-height: 1; background: #1d2238e0; border: 2px solid #6675b8; border-radius: 50%; }
 #toast { position: fixed; top: 96px; left: 50%; translate: -50%; width: max-content; max-width: 92vw; text-align: center; color: #ffd34d; pointer-events: none; }
@@ -33,3 +33,21 @@ button { font: inherit; color: inherit; cursor: pointer; }
   #line { font-size: .95rem; margin-bottom: 4px; }
   .choice { padding: 4px 10px; margin-top: 4px; }
 }
+
+#story { position: fixed; inset: 0; z-index: 10; background: #0b0d1c; display: flex; align-items: center; justify-content: center; }
+#story-image { width: 100%; height: 100%; object-fit: contain; }
+#story-panel { position: absolute; left: 50%; bottom: 14px; translate: -50%; width: min(760px, 94vw); text-align: center;
+  background: #1d2238e6; border: 3px solid #ffd34d; border-radius: 16px; padding: 12px 18px; }
+#story-title { color: #ffd34d; font-size: 2rem; }
+#story-title:empty { display: none; }
+#story-text { font-size: 1.1rem; line-height: 1.6; margin: 4px 0; }
+#story-buttons { display: flex; gap: 10px; justify-content: center; flex-wrap: wrap; }
+#story-buttons .choice { width: auto; min-width: 170px; justify-content: center; }
+
+@media (max-height: 520px) {
+  #story-panel { padding: 6px 12px; bottom: 6px; }
+  #story-title { font-size: 1.3rem; }
+  #story-text { font-size: .9rem; }
+}
+
+#loading { position: fixed; inset: 0; display: flex; align-items: center; justify-content: center; font-size: 1.4rem; color: #ffd34d; pointer-events: none; }
